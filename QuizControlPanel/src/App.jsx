@@ -1,18 +1,23 @@
+
 import { useEffect, useRef, useState } from "react";
 import { api } from "./services/api";
 import { createWebSocket } from "./services/websocket";
 import "./App.css";
 
-const emptyQuestion = {
-    text: "",
-    timeLimit: 20,
-    options: [
-        { text: "", isCorrect: true },
-        { text: "", isCorrect: false },
-        { text: "", isCorrect: false },
-        { text: "", isCorrect: false }
-    ]
-};
+function createEmptyQuestion() {
+    return {
+        text: "",
+        timeLimit: 20,
+        questionType: "multiple_choice",
+        correctAnswer: true,
+        options: [
+            { text: "", isCorrect: true },
+            { text: "", isCorrect: false },
+            { text: "", isCorrect: false },
+            { text: "", isCorrect: false }
+        ]
+    };
+}
 
 function App() {
     const [quizzes, setQuizzes] = useState([]);
@@ -21,7 +26,7 @@ function App() {
     const [title, setTitle] = useState("");
     const [description, setDescription] = useState("");
 
-    const [questionForm, setQuestionForm] = useState(emptyQuestion);
+    const [questionForm, setQuestionForm] = useState(createEmptyQuestion);
 
     const [room, setRoom] = useState(null);
     const [players, setPlayers] = useState([]);
@@ -110,13 +115,34 @@ function App() {
         }
 
         try {
+            let questionPayload;
+
+            if (questionForm.questionType === "true_false") {
+                // Questão de Verdadeiro ou Falso.
+                // O backend gera as duas alternativas automaticamente.
+                questionPayload = {
+                    text: questionForm.text,
+                    timeLimit: questionForm.timeLimit,
+                    questionType: "true_false",
+                    correctAnswer: questionForm.correctAnswer
+                };
+            } else {
+                // Questão de múltipla escolha.
+                questionPayload = {
+                    text: questionForm.text,
+                    timeLimit: questionForm.timeLimit,
+                    questionType: "multiple_choice",
+                    options: questionForm.options
+                };
+            }
+
             const updatedQuiz = await api.addQuestion(
                 selectedQuiz.id,
-                questionForm
+                questionPayload
             );
 
             setSelectedQuiz(updatedQuiz);
-            setQuestionForm(emptyQuestion);
+            setQuestionForm(createEmptyQuestion());
 
             await loadQuizzes();
 
@@ -200,7 +226,6 @@ function App() {
 
             socketRef.current = socket;
 
-            // Envia o primeiro evento somente após conectar.
             const checkConnection = setInterval(() => {
                 if (socket.readyState === WebSocket.OPEN) {
                     clearInterval(checkConnection);
@@ -326,6 +351,10 @@ function App() {
                                     </strong>
 
                                     <small>
+                                        {question.question_type === "true_false"
+                                            ? "Verdadeiro ou Falso"
+                                            : "Múltipla escolha"}
+                                        {" — "}
                                         {question.time_limit} segundos
                                     </small>
 
@@ -348,13 +377,31 @@ function App() {
                     <form onSubmit={handleAddQuestion}>
                         <textarea
                             value={questionForm.text}
-                            onChange={e => setQuestionForm({
-                                ...questionForm,
+                            onChange={e => setQuestionForm(previous => ({
+                                ...previous,
                                 text: e.target.value
-                            })}
+                            }))}
                             placeholder="Digite a pergunta"
                             required
                         />
+
+                        <label>Tipo de pergunta</label>
+
+                        <select
+                            value={questionForm.questionType}
+                            onChange={e => setQuestionForm(previous => ({
+                                ...previous,
+                                questionType: e.target.value
+                            }))}
+                        >
+                            <option value="multiple_choice">
+                                Múltipla escolha
+                            </option>
+
+                            <option value="true_false">
+                                Verdadeiro ou Falso
+                            </option>
+                        </select>
 
                         <label>Tempo para responder (segundos)</label>
 
@@ -363,43 +410,82 @@ function App() {
                             min="5"
                             max="120"
                             value={questionForm.timeLimit}
-                            onChange={e => setQuestionForm({
-                                ...questionForm,
+                            onChange={e => setQuestionForm(previous => ({
+                                ...previous,
                                 timeLimit: Number(e.target.value)
-                            })}
+                            }))}
+                            required
                         />
 
-                        <h3>Alternativas</h3>
+                        {questionForm.questionType === "multiple_choice" ? (
+                            <>
+                                <h3>Alternativas</h3>
 
-                        {questionForm.options.map((option, index) => (
-                            <div className="option-form" key={index}>
-                                <input
-                                    value={option.text}
-                                    onChange={e => updateOption(
-                                        index,
-                                        "text",
-                                        e.target.value
-                                    )}
-                                    placeholder={`Alternativa ${index + 1}`}
-                                    required
-                                />
+                                {questionForm.options.map((option, index) => (
+                                    <div className="option-form" key={index}>
+                                        <input
+                                            value={option.text}
+                                            onChange={e => updateOption(
+                                                index,
+                                                "text",
+                                                e.target.value
+                                            )}
+                                            placeholder={`Alternativa ${index + 1}`}
+                                            required
+                                        />
 
-                                <label>
-                                    <input
-                                        type="radio"
-                                        name="correctOption"
-                                        checked={option.isCorrect}
-                                        onChange={() => updateOption(
-                                            index,
-                                            "isCorrect",
-                                            true
-                                        )}
-                                    />
+                                        <label>
+                                            <input
+                                                type="radio"
+                                                name="correctOption"
+                                                checked={option.isCorrect}
+                                                onChange={() => updateOption(
+                                                    index,
+                                                    "isCorrect",
+                                                    true
+                                                )}
+                                            />
 
-                                    Correta
-                                </label>
-                            </div>
-                        ))}
+                                            Correta
+                                        </label>
+                                    </div>
+                                ))}
+                            </>
+                        ) : (
+                            <>
+                                <h3>Resposta correta</h3>
+
+                                <div className="option-form">
+                                    <label>
+                                        <input
+                                            type="radio"
+                                            name="correctAnswer"
+                                            checked={questionForm.correctAnswer === true}
+                                            onChange={() => setQuestionForm(previous => ({
+                                                ...previous,
+                                                correctAnswer: true
+                                            }))}
+                                        />
+
+                                        Verdadeiro
+                                    </label>
+
+                                    <label>
+                                        <input
+                                            type="radio"
+                                            name="correctAnswer"
+                                            checked={questionForm.correctAnswer === false}
+                                            onChange={() => setQuestionForm(previous => ({
+                                                ...previous,
+                                                correctAnswer: false
+                                            }))}
+                                        />
+
+                                        Falso
+                                    </label>
+                                </div>
+                            </>
+                        )}
 
                         <button type="submit">
                             Adicionar pergunta
@@ -449,6 +535,13 @@ function App() {
                                 </h3>
 
                                 <p>{currentQuestion.text}</p>
+
+                                <small>
+                                    Tipo: {currentQuestion.questionType === "true_false"
+                                        ? "Verdadeiro ou Falso"
+                                        : "Múltipla escolha"}
+                                </small>
+
                                 <small>
                                     Tempo: {currentQuestion.timeLimit} segundos
                                 </small>
